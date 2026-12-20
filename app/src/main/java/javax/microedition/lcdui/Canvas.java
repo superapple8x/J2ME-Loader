@@ -399,7 +399,12 @@ public abstract class Canvas extends Displayable {
 		 * than zero, which means auto-selection of this size so that the resulting canvas
 		 * has the same aspect ratio as the actual screen of the device.
 		 */
+		int scaledDisplayWidth = displayWidth;
 		int scaledDisplayHeight;
+		float frameLeft = 0f;
+		float frameTop = 0f;
+		float frameRight = 0f;
+		float frameBottom = 0f;
 		VirtualKeyboard vk = ContextHolder.getVk();
 		ClassicsKeyboard classics = ContextHolder.getClassicsKeyboard();
 		boolean isPhoneSkin = vk != null && vk.isPhone();
@@ -407,8 +412,14 @@ public abstract class Canvas extends Displayable {
 
 		// if phone keyboard layout or Classics portrait deck is active, scale down the virtual screen
 		if (isClassicsDeck) {
+			float[] frameInsets = classics.getFrameInsets(displayWidth, displayHeight);
+			frameLeft = frameInsets[0];
+			frameTop = frameInsets[1];
+			frameRight = frameInsets[2];
+			frameBottom = frameInsets[3];
 			float deckHeight = classics.getControlZoneHeight(displayWidth, displayHeight);
-			scaledDisplayHeight = (int) (displayHeight - deckHeight - 1);
+			scaledDisplayWidth = Math.max(1, (int) (displayWidth - frameLeft - frameRight));
+			scaledDisplayHeight = Math.max(1, (int) (displayHeight - deckHeight - frameTop - frameBottom - 1));
 		} else if (isPhoneSkin) {
 			float vkHeight = vk.getPhoneKeyboardHeight(displayWidth, displayHeight);
 			scaledDisplayHeight = (int) (displayHeight - vkHeight - 1);
@@ -428,7 +439,7 @@ public abstract class Canvas extends Displayable {
 				 * height is selected by the ratio of the real screen
 				 */
 				width = virtualWidth;
-				height = scaledDisplayHeight * virtualWidth / displayWidth;
+				height = scaledDisplayHeight * virtualWidth / scaledDisplayWidth;
 			}
 		} else {
 			if (virtualHeight > 0) {
@@ -436,13 +447,13 @@ public abstract class Canvas extends Displayable {
 				 * only the canvas height is set
 				 * width is selected by the ratio of the real screen
 				 */
-				width = displayWidth * virtualHeight / scaledDisplayHeight;
+				width = scaledDisplayWidth * virtualHeight / scaledDisplayHeight;
 				height = virtualHeight;
 			} else {
 				/*
 				 * nothing is set - screen-sized canvas
 				 */
-				width = displayWidth;
+				width = scaledDisplayWidth;
 				height = scaledDisplayHeight;
 			}
 		}
@@ -460,8 +471,8 @@ public abstract class Canvas extends Displayable {
 				break;
 			case 1:
 				// try to fit in width
-				onWidth = displayWidth;
-				onHeight = height * displayWidth / width;
+				onWidth = scaledDisplayWidth;
+				onHeight = height * scaledDisplayWidth / width;
 				if (onHeight > scaledDisplayHeight) {
 					// if height is too big, then fit in height
 					onHeight = scaledDisplayHeight;
@@ -474,7 +485,7 @@ public abstract class Canvas extends Displayable {
 			case 2:
 				// scaling without preserving the aspect ratio:
 				// just stretch the picture to full screen
-				onWidth = displayWidth;
+				onWidth = scaledDisplayWidth;
 				onHeight = scaledDisplayHeight;
 				if (scaleRatio > 100) {
 					scaleRatio = 100;
@@ -492,8 +503,10 @@ public abstract class Canvas extends Displayable {
 				onY = (scaledDisplayHeight - onHeight) / 2;
 				break;
 			case 1: // top
-				onX = (displayWidth - onWidth) / 2;
-				onY = 0;
+				onX = (int) frameLeft + (scaledDisplayWidth - onWidth) / 2;
+				onY = isClassicsDeck
+						? (int) frameTop + Math.max(0, (scaledDisplayHeight - onHeight) / 2)
+						: 0;
 				break;
 			case 2: // center
 				onX = (displayWidth - onWidth) / 2;

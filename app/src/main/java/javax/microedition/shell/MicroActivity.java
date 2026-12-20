@@ -348,6 +348,8 @@ public class MicroActivity extends AppCompatActivity {
 
 		ViewCompat.setOnApplyWindowInsetsListener(binding.midletFrame, (v, windowInsets) -> {
 			boolean canvas = current instanceof Canvas;
+			ClassicsKeyboard classics = ContextHolder.getClassicsKeyboard();
+			boolean classicsGamepad = canvas && classics != null && !classics.isTouchMode();
 			int typeMask = 0;
 			if (statusBarEnabled || !canvas) {
 				typeMask |= WindowInsetsCompat.Type.statusBars();
@@ -355,17 +357,31 @@ public class MicroActivity extends AppCompatActivity {
 			if (!canvas) {
 				typeMask |= WindowInsetsCompat.Type.navigationBars();
 			}
-			if (!cutoutsEnabled) {
+			if (!cutoutsEnabled && !classicsGamepad) {
 				typeMask |= WindowInsetsCompat.Type.displayCutout();
 			}
 			Insets insets = windowInsets.getInsets(typeMask);
-			statusBarInset = insets.top;
 
-			ViewGroup.LayoutParams params = binding.statusbarView.getLayoutParams();
-			params.height = insets.top;
-			binding.statusbarView.setLayoutParams(params);
-
-			v.setPadding(insets.left, 0, insets.right, insets.bottom);
+			if (classicsGamepad) {
+				// Let Classics gradient / PNG backdrop fill edge-to-edge behind cutouts & gesture bar
+				Insets safeInsets = windowInsets.getInsets(
+						WindowInsetsCompat.Type.displayCutout() | WindowInsetsCompat.Type.systemBars());
+				statusBarInset = 0;
+				ViewGroup.LayoutParams params = binding.statusbarView.getLayoutParams();
+				params.height = 0;
+				binding.statusbarView.setLayoutParams(params);
+				v.setPadding(0, 0, 0, 0);
+				classics.setSafeInsets(safeInsets.left, safeInsets.top, safeInsets.right, safeInsets.bottom);
+			} else {
+				statusBarInset = insets.top;
+				ViewGroup.LayoutParams params = binding.statusbarView.getLayoutParams();
+				params.height = insets.top;
+				binding.statusbarView.setLayoutParams(params);
+				v.setPadding(insets.left, 0, insets.right, insets.bottom);
+				if (classics != null) {
+					classics.setSafeInsets(0, 0, 0, 0);
+				}
+			}
 			updateOverlayLocation();
 			return WindowInsetsCompat.CONSUMED;
 		});
@@ -469,7 +485,7 @@ public class MicroActivity extends AppCompatActivity {
 
 	@Override
 	public void openOptionsMenu() {
-		if (!actionBarEnabled && current instanceof Canvas) {
+		if ((!actionBarEnabled || isClassicsActive()) && current instanceof Canvas) {
 			showSystemUI();
 		}
 		super.openOptionsMenu();
@@ -607,6 +623,7 @@ public class MicroActivity extends AppCompatActivity {
 		profile.mode = toTouch ? ClassicsProfile.MODE_TOUCH : ClassicsProfile.MODE_GAMEPAD;
 		ClassicsProfileManager.saveProfile(microLoader.getParams(), profile);
 		classics.setProfile(profile);
+		syncClassicsChrome();
 		invalidateOptionsMenu();
 		binding.overlayView.postInvalidate();
 		Toast.makeText(this,
@@ -759,7 +776,7 @@ public class MicroActivity extends AppCompatActivity {
 				profile.mode = ClassicsProfile.MODE_GAMEPAD;
 				ClassicsProfileManager.saveProfile(params, profile);
 			}
-			ClassicsKeyboard next = new ClassicsKeyboard(params, profile);
+			ClassicsKeyboard next = new ClassicsKeyboard(params, profile, microLoader.getAppDir());
 			next.setView(binding.overlayView);
 			binding.overlayView.addLayer(next);
 			ContextHolder.setClassicsKeyboard(next);
@@ -795,8 +812,46 @@ public class MicroActivity extends AppCompatActivity {
 		if (current instanceof Canvas) {
 			((Canvas) current).rebindOverlay();
 		}
+		syncClassicsChrome();
 		invalidateOptionsMenu();
 		binding.overlayView.postInvalidate();
+	}
+
+	private boolean isClassicsActive() {
+		return ContextHolder.getClassicsKeyboard() != null;
+	}
+
+	private void syncClassicsChrome() {
+		if (binding == null) {
+			return;
+		}
+		ActionBar actionBar = getSupportActionBar();
+		ClassicsKeyboard classics = ContextHolder.getClassicsKeyboard();
+		if (current instanceof Canvas && actionBar != null) {
+			LinearLayout.LayoutParams layoutParams = (LinearLayout.LayoutParams) binding.toolbar.getLayoutParams();
+			int toolbarPadding = binding.toolbar.getPaddingTop();
+			if (classics != null || !actionBarEnabled) {
+				actionBar.hide();
+				toolbarHeight = 0;
+			} else {
+				actionBar.show();
+				final String title = current.getTitle();
+				actionBar.setTitle(title == null ? appName : title);
+				toolbarHeight = (int) (getToolBarHeight() / 1.5);
+				layoutParams.height = toolbarHeight;
+				binding.toolbar.setLayoutParams(layoutParams);
+				binding.toolbar.setPadding(0, toolbarPadding, 0, 0);
+			}
+			updateOverlayLocation();
+		}
+		if (current instanceof Canvas && classics != null && !classics.isTouchMode()) {
+			binding.midletFrame.setBackgroundColor(classics.getThemeBgBottom());
+			binding.statusbarView.setBackgroundColor(classics.getThemeBgTop());
+		} else {
+			binding.midletFrame.setBackgroundColor(Color.BLACK);
+			binding.statusbarView.setBackgroundColor(ContextCompat.getColor(this, R.color.primary));
+		}
+		ViewCompat.requestApplyInsets(binding.midletFrame);
 	}
 
 	private void showLimitFpsDialog() {
@@ -880,7 +935,7 @@ public class MicroActivity extends AppCompatActivity {
 			toolbarHeight = 0;
 			if (next instanceof Canvas) {
 				hideSystemUI();
-				if (!actionBarEnabled) {
+				if (!actionBarEnabled || isClassicsActive()) {
 					actionBar.hide();
 				} else {
 					final String title = next.getTitle();
@@ -899,10 +954,19 @@ public class MicroActivity extends AppCompatActivity {
 			updateOverlayLocation();
 			binding.toolbar.setLayoutParams(layoutParams);
 			binding.toolbar.setPadding(0, toolbarPadding, 0, 0);
+			ClassicsKeyboard classics = ContextHolder.getClassicsKeyboard();
+			if (next instanceof Canvas && classics != null && !classics.isTouchMode()) {
+				binding.midletFrame.setBackgroundColor(classics.getThemeBgBottom());
+				binding.statusbarView.setBackgroundColor(classics.getThemeBgTop());
+			} else {
+				binding.midletFrame.setBackgroundColor(Color.BLACK);
+				binding.statusbarView.setBackgroundColor(ContextCompat.getColor(MicroActivity.this, R.color.primary));
+			}
 			invalidateOptionsMenu();
 			if (next != null) {
 				binding.displayableContainer.addView(next.getDisplayableView());
 			}
+			ViewCompat.requestApplyInsets(binding.midletFrame);
 		}
 	}
 

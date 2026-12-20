@@ -16,6 +16,8 @@
 package javax.microedition.lcdui.keyboard;
 
 import android.content.res.AssetManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.util.Log;
 
 import androidx.annotation.NonNull;
@@ -229,6 +231,91 @@ public final class ClassicsProfileManager {
 			PROFILE_CACHE.clear();
 			HASH_CACHE.clear();
 		}
+	}
+
+	/**
+	 * Loads an optional PNG/image background skin referenced by {@code theme.bgImage}.
+	 * Searches absolute paths, {@code <configDir>/<bgImage>}, {@code <appDir>/<bgImage>},
+	 * and bundled assets under {@code classics_profiles/<bgImage>}.
+	 */
+	@Nullable
+	public static Bitmap loadBackgroundBitmap(@Nullable String bgImage,
+											  @NonNull ProfileModel params,
+											  @Nullable File appDir) {
+		if (bgImage == null) {
+			return null;
+		}
+		String trimmed = bgImage.trim();
+		if (trimmed.isEmpty()) {
+			return null;
+		}
+		File candidate = resolveBackgroundFile(trimmed, params, appDir);
+		if (candidate != null) {
+			return decodeFileSampled(candidate, 2048);
+		}
+		// Fallback to bundled asset under classics_profiles/
+		AssetManager assets = ContextHolder.getAppContext().getAssets();
+		String assetPath = trimmed.startsWith(ASSETS_DIR + "/") ? trimmed : ASSETS_DIR + "/" + trimmed;
+		try (InputStream boundsStream = assets.open(assetPath)) {
+			BitmapFactory.Options opts = new BitmapFactory.Options();
+			opts.inJustDecodeBounds = true;
+			BitmapFactory.decodeStream(boundsStream, null, opts);
+			opts.inSampleSize = computeInSampleSize(opts.outWidth, opts.outHeight, 2048);
+			opts.inJustDecodeBounds = false;
+			try (InputStream imgStream = assets.open(assetPath)) {
+				return BitmapFactory.decodeStream(imgStream, null, opts);
+			}
+		} catch (IOException | OutOfMemoryError e) {
+			Log.w(TAG, "Background skin not found or unreadable: " + trimmed, e);
+			return null;
+		}
+	}
+
+	@Nullable
+	private static File resolveBackgroundFile(@NonNull String path,
+											  @NonNull ProfileModel params,
+											  @Nullable File appDir) {
+		File direct = new File(path);
+		if (direct.isAbsolute() && direct.isFile()) {
+			return direct;
+		}
+		if (params.dir != null) {
+			File configFile = new File(params.dir, path);
+			if (configFile.isFile()) {
+				return configFile;
+			}
+		}
+		if (appDir != null) {
+			File appFile = new File(appDir, path);
+			if (appFile.isFile()) {
+				return appFile;
+			}
+		}
+		return null;
+	}
+
+	@Nullable
+	private static Bitmap decodeFileSampled(@NonNull File file, int maxDim) {
+		try {
+			BitmapFactory.Options opts = new BitmapFactory.Options();
+			opts.inJustDecodeBounds = true;
+			BitmapFactory.decodeFile(file.getAbsolutePath(), opts);
+			opts.inSampleSize = computeInSampleSize(opts.outWidth, opts.outHeight, maxDim);
+			opts.inJustDecodeBounds = false;
+			return BitmapFactory.decodeFile(file.getAbsolutePath(), opts);
+		} catch (Exception | OutOfMemoryError e) {
+			Log.w(TAG, "Failed to decode background skin: " + file, e);
+			return null;
+		}
+	}
+
+	private static int computeInSampleSize(int width, int height, int maxDim) {
+		int inSampleSize = 1;
+		int largest = Math.max(width, height);
+		while (largest / inSampleSize > maxDim) {
+			inSampleSize *= 2;
+		}
+		return Math.max(1, inSampleSize);
 	}
 
 	@Nullable

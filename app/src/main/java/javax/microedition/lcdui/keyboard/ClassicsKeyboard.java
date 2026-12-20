@@ -15,10 +15,13 @@
  */
 package javax.microedition.lcdui.keyboard;
 
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.RadialGradient;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
@@ -31,6 +34,7 @@ import android.view.View;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import java.io.File;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -70,14 +74,20 @@ public class ClassicsKeyboard implements Overlay {
 
 	private static final int[] EMPTY_KEYS = new int[0];
 
-	private static final int COLOR_DPAD_BASE = 0xFF1F2233;
-	private static final int COLOR_DPAD_CROSS = 0xFF2D3148;
-	private static final int COLOR_DPAD_CROSS_STROKE = 0xFF454B6B;
-	private static final int COLOR_DPAD_CHEVRON = 0xFFAAB2D5;
+	private static final int COLOR_DPAD_BASE = 0xFF1A1D2C;
+	private static final int COLOR_DPAD_RING = 0xFF39405E;
+	private static final int COLOR_DPAD_CROSS_TOP = 0xFF414866;
+	private static final int COLOR_DPAD_CROSS_BOTTOM = 0xFF23273A;
+	private static final int COLOR_DPAD_CROSS_STROKE = 0xFF565E84;
+	private static final int COLOR_DPAD_CHEVRON = 0xFFB5BDE0;
+	private static final int COLOR_DPAD_CHEVRON_SHADOW = 0xFF121420;
 	private static final int COLOR_DPAD_CHEVRON_ACTIVE = 0xFFFFFFFF;
-	private static final int COLOR_PILL_BG = 0xFF2A2E45;
-	private static final int COLOR_PILL_STROKE = 0xFF4D547A;
-	private static final int COLOR_PILL_PRESSED = 0xFF5D3FD3;
+	private static final int COLOR_PILL_TOP = 0xFF3B415E;
+	private static final int COLOR_PILL_BOTTOM = 0xFF22263A;
+	private static final int COLOR_PILL_STROKE = 0xFF5C648D;
+	private static final int COLOR_PILL_PRESSED = 0xFF6A48E8;
+	private static final int COLOR_POD_BG = 0x5A111422;
+	private static final int COLOR_POD_STROKE = 0x38FFFFFF;
 
 	private static final int COLOR_BTN_A = 0xFF2ECC71;
 	private static final int COLOR_BTN_B = 0xFFE74C3C;
@@ -95,22 +105,47 @@ public class ClassicsKeyboard implements Overlay {
 	private final RectF screen = new RectF();
 	private final RectF virtualScreen = new RectF();
 	private final RectF controlZone = new RectF();
+	private final RectF frameInnerRect = new RectF();
+	private final RectF frameOuterRect = new RectF();
+	private final RectF frameShadowRect = new RectF();
 	private final RectF dpadTempRect = new RectF();
+	private final RectF tempOvalRect = new RectF();
+	private final Matrix bgMatrix = new Matrix();
 
 	// Paints
 	private final Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+	private final Paint bgBitmapPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+	private final Paint deckTintPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+	private final Paint framePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+	private final Paint dpadCrossPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 	private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 	private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 	private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 	private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+	private final Paint sheenPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 	private final Path chevronPath = new Path();
 	private final Path crossPath = new Path();
+	private final Path backdropCutoutPath = new Path();
+	private final Path bezelPath = new Path();
 
 	private ClassicsProfile profile;
+	private File appDir;
 	private Canvas target;
 	private View overlayView;
+	private Bitmap bgBitmap;
+	private String loadedBgImage = "";
 	private boolean landscape;
 	private boolean released;
+
+	// Safe area insets (display cutouts / system bars)
+	private float safeLeft;
+	private float safeTop;
+	private float safeRight;
+	private float safeBottom;
+
+	// Frame metrics
+	private float frameCornerRadius;
+	private float frameThickness;
 
 	// D-Pad geometry & state
 	private float dpadCx;
@@ -126,8 +161,12 @@ public class ClassicsKeyboard implements Overlay {
 	// Diamond button hit radius
 	private float actionButtonRadius;
 	private float actionButtonHitRadius;
+	private float abxyCenterX;
+	private float abxyCenterY;
+	private float abxyPodRadius;
 	private int themeBgTop;
 	private int themeBgBottom;
+	private int themeFrameColor;
 	private int themeAccent;
 	private float controlZoneTopLineY;
 
@@ -147,17 +186,28 @@ public class ClassicsKeyboard implements Overlay {
 	};
 
 	public ClassicsKeyboard(@NonNull ProfileModel settings) {
-		this(settings, ClassicsProfile.createDefault());
+		this(settings, ClassicsProfile.createDefault(), null);
 	}
 
 	public ClassicsKeyboard(@NonNull ProfileModel settings, @NonNull ClassicsProfile profile) {
+		this(settings, profile, null);
+	}
+
+	public ClassicsKeyboard(@NonNull ProfileModel settings,
+							@NonNull ClassicsProfile profile,
+							@Nullable File appDir) {
 		this.settings = settings;
 		this.profile = profile;
+		this.appDir = appDir;
 		this.profile.ensureDefaults();
 
 		strokePaint.setStyle(Paint.Style.STROKE);
 		fillPaint.setStyle(Paint.Style.FILL);
 		glowPaint.setStyle(Paint.Style.FILL);
+		sheenPaint.setStyle(Paint.Style.FILL);
+		framePaint.setStyle(Paint.Style.FILL);
+		deckTintPaint.setStyle(Paint.Style.FILL);
+		dpadCrossPaint.setStyle(Paint.Style.FILL);
 		textPaint.setTextAlign(Paint.Align.CENTER);
 		textPaint.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
 
@@ -169,17 +219,68 @@ public class ClassicsKeyboard implements Overlay {
 		handler = new Handler(handlerThread.getLooper());
 	}
 
+	public void setAppDir(@Nullable File appDir) {
+		this.appDir = appDir;
+		reloadBackgroundBitmap();
+		invalidate();
+	}
+
+	public int getThemeBgTop() {
+		return themeBgTop;
+	}
+
+	public int getThemeBgBottom() {
+		return themeBgBottom;
+	}
+
 	private void applyTheme() {
 		themeBgTop = parseColor(profile.theme.bgTop, 0xFF1E2235);
 		themeBgBottom = parseColor(profile.theme.bgBottom, 0xFF141625);
+		themeFrameColor = parseColor(profile.theme.frameColor, 0xFF8E35A8);
 		themeAccent = parseColor(profile.theme.accentColor, 0xFF9C27B0);
+		reloadBackgroundBitmap();
+	}
+
+	private void reloadBackgroundBitmap() {
+		String requested = profile.theme.bgImage != null ? profile.theme.bgImage.trim() : "";
+		if (requested.equals(loadedBgImage)) {
+			return;
+		}
+		if (bgBitmap != null) {
+			bgBitmap.recycle();
+			bgBitmap = null;
+		}
+		loadedBgImage = requested;
+		if (!requested.isEmpty()) {
+			bgBitmap = ClassicsProfileManager.loadBackgroundBitmap(requested, settings, appDir);
+		}
+		updateBackgroundMatrix();
+	}
+
+	private void updateBackgroundMatrix() {
+		if (bgBitmap == null || screen.isEmpty()) {
+			return;
+		}
+		float bw = bgBitmap.getWidth();
+		float bh = bgBitmap.getHeight();
+		float sw = screen.width();
+		float sh = screen.height();
+		if (bw <= 0 || bh <= 0 || sw <= 0 || sh <= 0) {
+			return;
+		}
+		float scale = Math.max(sw / bw, sh / bh);
+		float dx = (sw - bw * scale) * 0.5f;
+		float dy = (sh - bh * scale) * 0.5f;
+		bgMatrix.reset();
+		bgMatrix.setScale(scale, scale);
+		bgMatrix.postTranslate(dx, dy);
 	}
 
 	private void initButtons() {
 		buttons.clear();
-		addButton(ClassicsProfile.BTN_L, false, COLOR_PILL_BG, COLOR_PILL_PRESSED);
-		addButton(ClassicsProfile.BTN_PAUSE, true, COLOR_PILL_BG, themeAccent);
-		addButton(ClassicsProfile.BTN_R, false, COLOR_PILL_BG, COLOR_PILL_PRESSED);
+		addButton(ClassicsProfile.BTN_L, false, COLOR_PILL_BOTTOM, COLOR_PILL_PRESSED);
+		addButton(ClassicsProfile.BTN_PAUSE, true, COLOR_PILL_BOTTOM, themeAccent);
+		addButton(ClassicsProfile.BTN_R, false, COLOR_PILL_BOTTOM, COLOR_PILL_PRESSED);
 		addButton(ClassicsProfile.BTN_A, false, COLOR_BTN_A, brighten(COLOR_BTN_A));
 		addButton(ClassicsProfile.BTN_B, false, COLOR_BTN_B, brighten(COLOR_BTN_B));
 		addButton(ClassicsProfile.BTN_X, false, COLOR_BTN_X, brighten(COLOR_BTN_X));
@@ -216,6 +317,23 @@ public class ClassicsKeyboard implements Overlay {
 		this.overlayView = view;
 	}
 
+	public void setSafeInsets(float left, float top, float right, float bottom) {
+		if (left == safeLeft && top == safeTop && right == safeRight && bottom == safeBottom) {
+			return;
+		}
+		safeLeft = Math.max(0f, left);
+		safeTop = Math.max(0f, top);
+		safeRight = Math.max(0f, right);
+		safeBottom = Math.max(0f, bottom);
+		if (!screen.isEmpty()) {
+			layoutControls(screen.width(), screen.height());
+		}
+		if (target != null && target.isShown()) {
+			target.updateSize();
+		}
+		invalidate();
+	}
+
 	public boolean isTouchMode() {
 		return profile.isTouchMode();
 	}
@@ -225,17 +343,45 @@ public class ClassicsKeyboard implements Overlay {
 	}
 
 	/**
+	 * Returns {left, top, right, bottom} margins around the portrait J2ME viewport so the
+	 * rounded colored bezel floats cleanly over the full-screen gradient / PNG skin.
+	 */
+	@NonNull
+	public float[] getFrameInsets(float displayWidth, float displayHeight) {
+		if (!shouldReserveBottom(displayWidth, displayHeight)) {
+			return new float[]{0f, 0f, 0f, 0f};
+		}
+		float thickness = computeFrameThickness(displayWidth);
+		float sideMargin = Math.max(displayWidth * 0.025f, 10f);
+		float topMargin = Math.max(displayWidth * 0.022f, 10f);
+		float seamGap = Math.max(displayWidth * 0.020f, 8f);
+		return new float[]{
+				safeLeft + sideMargin + thickness,
+				safeTop + topMargin + thickness,
+				safeRight + sideMargin + thickness,
+				seamGap + thickness
+		};
+	}
+
+	private float computeFrameThickness(float displayWidth) {
+		return Math.max(Math.min(displayWidth * 0.020f, 20f), 8f);
+	}
+
+	/**
 	 * Computes the portrait control deck height reserved below the J2ME game canvas.
-	 * On 20:9 phones this fits a 3:4 game edge-to-edge across width with ~40% controls below.
+	 * On 20:9 phones this fits a framed 3:4 game comfortably across width with ~40% controls below.
 	 */
 	public float getControlZoneHeight(float displayWidth, float displayHeight) {
 		if (!shouldReserveBottom(displayWidth, displayHeight)) {
 			return 0f;
 		}
-		float minControls = Math.min(displayHeight * 0.36f, displayWidth * 0.85f);
-		float idealControls = displayHeight - (displayWidth * 4f / 3f);
-		float maxControls = displayHeight * 0.45f;
-		return Math.max(minControls, Math.min(maxControls, Math.max(idealControls, displayHeight * 0.38f)));
+		float[] insets = getFrameInsets(displayWidth, displayHeight);
+		float availW = Math.max(1f, displayWidth - insets[0] - insets[2]);
+		float idealGameSpan = availW * 4f / 3f + insets[1] + insets[3];
+		float idealControls = displayHeight - idealGameSpan;
+		float minControls = Math.min(displayHeight * 0.35f, displayWidth * 0.82f) + safeBottom * 0.6f;
+		float maxControls = displayHeight * 0.48f;
+		return Math.max(minControls, Math.min(maxControls, Math.max(idealControls, displayHeight * 0.37f)));
 	}
 
 	public void release() {
@@ -243,6 +389,10 @@ public class ClassicsKeyboard implements Overlay {
 		cancel();
 		handler.removeCallbacksAndMessages(null);
 		handlerThread.quitSafely();
+		if (bgBitmap != null) {
+			bgBitmap.recycle();
+			bgBitmap = null;
+		}
 	}
 
 	@Override
@@ -266,84 +416,154 @@ public class ClassicsKeyboard implements Overlay {
 			return;
 		}
 		landscape = w > h;
+		updateBackgroundMatrix();
 
 		if (landscape) {
 			controlZone.set(0, 0, w, h);
 			controlZoneTopLineY = -1f;
-			float pad = Math.min(w, h) * 0.04f;
-			float barH = Math.max(h * 0.11f, 36f);
-			float pillW = Math.min(w * 0.12f, barH * 2.2f);
-			float pillGap = pillW * 0.2f;
+			backdropCutoutPath.reset();
+			bezelPath.reset();
+			bgPaint.setShader(null);
+			deckTintPaint.setShader(null);
+			framePaint.setShader(null);
 
-			// Top-anchored softkey pills in landscape so they stay clear of thumb areas
-			setPillRect(ClassicsProfile.BTN_L, pad, pad, pad + pillW, pad + barH);
-			float pauseW = pillW * 0.85f;
-			setPillRect(ClassicsProfile.BTN_PAUSE, (w - pauseW) * 0.5f, pad, (w + pauseW) * 0.5f, pad + barH);
-			setPillRect(ClassicsProfile.BTN_R, w - pad - pillW, pad, w - pad, pad + barH);
+			float pad = Math.min(w, h) * 0.036f;
+			float leftEdge = safeLeft + pad;
+			float rightEdge = w - safeRight - pad;
+			float topEdge = safeTop + pad;
+			float bottomEdge = h - safeBottom - pad;
 
-			// Keep D-Pad and ABXY anchored to bottom corners
-			float padSize = Math.min(h * 0.44f, w * 0.24f);
+			float barH = Math.max(Math.min(h * 0.115f, 96f), 42f);
+			float pillW = Math.min((rightEdge - leftEdge) * 0.135f, barH * 2.25f);
+			float pauseW = Math.min(pillW * 0.82f, barH * 1.85f);
+
+			// Top-anchored softkey pills respecting cutouts
+			setPillRect(ClassicsProfile.BTN_L, leftEdge, topEdge, leftEdge + pillW, topEdge + barH);
+			float centerMid = (leftEdge + rightEdge) * 0.5f;
+			setPillRect(ClassicsProfile.BTN_PAUSE, centerMid - pauseW * 0.5f, topEdge, centerMid + pauseW * 0.5f, topEdge + barH);
+			setPillRect(ClassicsProfile.BTN_R, rightEdge - pillW, topEdge, rightEdge, topEdge + barH);
+
+			// Compact D-Pad and ABXY anchored to bottom safe corners
+			float availH = Math.max(1f, bottomEdge - topEdge - barH);
+			float padSize = Math.min(availH * 0.58f, Math.min(h * 0.44f, (rightEdge - leftEdge) * 0.23f));
 			dpadRadius = padSize * 0.5f;
 			dpadDeadzone = dpadRadius * 0.22f;
 			dpadHitRadius = dpadRadius * 1.25f;
-			dpadCx = pad + dpadRadius + pillGap * 0.2f;
-			dpadCy = h - pad - dpadRadius;
+			dpadCx = leftEdge + dpadRadius * 1.06f;
+			dpadCy = bottomEdge - dpadRadius * 1.04f;
+			updateDpadShader();
 
-			float diamondSpread = dpadRadius * 0.66f;
+			float diamondSpread = dpadRadius * 0.68f;
 			actionButtonRadius = dpadRadius * 0.36f;
 			actionButtonHitRadius = actionButtonRadius * 1.28f;
-			float abxyCx = w - pad - dpadRadius - pillGap * 0.2f;
-			float abxyCy = dpadCy;
-			layoutDiamond(abxyCx, abxyCy, diamondSpread);
-
-			bgPaint.setShader(null);
+			abxyCenterX = rightEdge - dpadRadius * 1.06f;
+			abxyCenterY = dpadCy;
+			abxyPodRadius = dpadRadius * 1.16f;
+			layoutDiamond(abxyCenterX, abxyCenterY, diamondSpread);
 			return;
 		}
 
-		// Portrait: docked control deck below the J2ME game canvas
+		// Portrait: full-screen gradient / PNG backdrop with rounded framed screen + docked control deck
 		float controlH = getControlZoneHeight(w, h);
 		float zoneTop = h - controlH;
 		controlZone.set(0, zoneTop, w, h);
 		controlZoneTopLineY = zoneTop;
 
-		bgPaint.setShader(new LinearGradient(0, zoneTop, 0, h, themeBgTop, themeBgBottom, Shader.TileMode.CLAMP));
+		bgPaint.setShader(new LinearGradient(0, 0, w * 0.2f, h, themeBgTop, themeBgBottom, Shader.TileMode.CLAMP));
+		deckTintPaint.setShader(new LinearGradient(0, zoneTop, 0, h, 0x26090B16, 0x62090B16, Shader.TileMode.CLAMP));
+
+		// Screen frame geometry synced with Canvas.virtualScreen
+		frameThickness = computeFrameThickness(w);
+		frameCornerRadius = Math.min(w * 0.032f, 28f);
+		if (!virtualScreen.isEmpty()) {
+			frameInnerRect.set(virtualScreen);
+		} else {
+			float[] insets = getFrameInsets(w, h);
+			frameInnerRect.set(insets[0], insets[1], w - insets[2], Math.max(insets[1] + 1f, zoneTop - insets[3]));
+		}
+		frameOuterRect.set(
+				frameInnerRect.left - frameThickness,
+				frameInnerRect.top - frameThickness,
+				frameInnerRect.right + frameThickness,
+				frameInnerRect.bottom + frameThickness
+		);
+		float shadowOffsetY = Math.max(frameThickness * 0.45f, 4f);
+		frameShadowRect.set(
+				frameOuterRect.left - 2f,
+				frameOuterRect.top + shadowOffsetY,
+				frameOuterRect.right + 2f,
+				frameOuterRect.bottom + shadowOffsetY + 2f
+		);
+
+		backdropCutoutPath.reset();
+		backdropCutoutPath.setFillType(Path.FillType.EVEN_ODD);
+		backdropCutoutPath.addRect(0, 0, w, h, Path.Direction.CW);
+		backdropCutoutPath.addRoundRect(frameInnerRect, frameCornerRadius, frameCornerRadius, Path.Direction.CCW);
+
+		float outerCorner = frameCornerRadius + frameThickness * 0.85f;
+		bezelPath.reset();
+		bezelPath.setFillType(Path.FillType.EVEN_ODD);
+		bezelPath.addRoundRect(frameOuterRect, outerCorner, outerCorner, Path.Direction.CW);
+		bezelPath.addRoundRect(frameInnerRect, frameCornerRadius, frameCornerRadius, Path.Direction.CCW);
+
+		framePaint.setShader(new LinearGradient(
+				0, frameOuterRect.top, 0, frameOuterRect.bottom,
+				adjustColor(themeFrameColor, 0.24f),
+				adjustColor(themeFrameColor, -0.26f),
+				Shader.TileMode.CLAMP
+		));
 
 		float hPad = w * 0.045f;
-		float topPad = Math.max(controlH * 0.035f, 8f);
-		float bottomPad = Math.max(controlH * 0.055f, 12f);
+		float leftSafe = safeLeft + hPad;
+		float rightSafe = safeRight + hPad;
+		float topPad = Math.max(controlH * 0.040f, 10f);
+		float bottomPad = safeBottom + Math.max(controlH * 0.055f, 14f);
 
 		// Softkey bar: L / II / R
-		float barH = Math.min(controlH * 0.145f, w * 0.12f);
+		float usableW = Math.max(1f, w - leftSafe - rightSafe);
+		float barH = Math.min(controlH * 0.145f, w * 0.115f);
 		float barTop = zoneTop + topPad;
 		float barBottom = barTop + barH;
-		float usableW = w - hPad * 2f;
 		float pillW = Math.min(usableW * 0.29f, barH * 2.75f);
 		float pauseW = Math.min(usableW * 0.24f, barH * 2.1f);
+		float centerMid = leftSafe + usableW * 0.5f;
 
-		setPillRect(ClassicsProfile.BTN_L, hPad, barTop, hPad + pillW, barBottom);
-		setPillRect(ClassicsProfile.BTN_PAUSE, (w - pauseW) * 0.5f, barTop, (w + pauseW) * 0.5f, barBottom);
-		setPillRect(ClassicsProfile.BTN_R, w - hPad - pillW, barTop, w - hPad, barBottom);
+		setPillRect(ClassicsProfile.BTN_L, leftSafe, barTop, leftSafe + pillW, barBottom);
+		setPillRect(ClassicsProfile.BTN_PAUSE, centerMid - pauseW * 0.5f, barTop, centerMid + pauseW * 0.5f, barBottom);
+		setPillRect(ClassicsProfile.BTN_R, w - rightSafe - pillW, barTop, w - rightSafe, barBottom);
 
 		// Main control area below L / II / R
-		float areaTop = barBottom + Math.max(controlH * 0.045f, 10f);
+		float areaTop = barBottom + Math.max(controlH * 0.04f, 10f);
 		float areaBottom = h - bottomPad;
 		float areaH = Math.max(areaBottom - areaTop, 1f);
 		float halfW = usableW * 0.5f;
 
 		// Left half: 8-way D-Pad
-		dpadCx = hPad + halfW * 0.48f;
+		dpadCx = leftSafe + halfW * 0.48f;
 		dpadCy = areaTop + areaH * 0.50f;
-		dpadRadius = Math.min(halfW * 0.45f, areaH * 0.45f);
+		dpadRadius = Math.min(halfW * 0.44f, areaH * 0.44f);
 		dpadDeadzone = dpadRadius * 0.22f;
 		dpadHitRadius = dpadRadius * 1.25f;
+		updateDpadShader();
 
 		// Right half: A / B / X / Y diamond
-		float abxyCx = w - hPad - halfW * 0.48f;
-		float abxyCy = dpadCy;
-		float diamondSpread = Math.min(halfW * 0.29f, areaH * 0.29f);
-		actionButtonRadius = Math.min(halfW * 0.175f, areaH * 0.175f);
+		abxyCenterX = w - rightSafe - halfW * 0.48f;
+		abxyCenterY = dpadCy;
+		float diamondSpread = Math.min(halfW * 0.285f, areaH * 0.285f);
+		actionButtonRadius = Math.min(halfW * 0.172f, areaH * 0.172f);
 		actionButtonHitRadius = actionButtonRadius * 1.24f;
-		layoutDiamond(abxyCx, abxyCy, diamondSpread);
+		abxyPodRadius = diamondSpread + actionButtonRadius * 1.15f;
+		layoutDiamond(abxyCenterX, abxyCenterY, diamondSpread);
+	}
+
+	private void updateDpadShader() {
+		if (dpadRadius <= 0f) {
+			return;
+		}
+		dpadCrossPaint.setShader(new LinearGradient(
+				dpadCx, dpadCy - dpadRadius, dpadCx, dpadCy + dpadRadius,
+				COLOR_DPAD_CROSS_TOP, COLOR_DPAD_CROSS_BOTTOM, Shader.TileMode.CLAMP
+		));
 	}
 
 	private void setPillRect(String id, float left, float top, float right, float bottom) {
@@ -354,6 +574,11 @@ public class ClassicsKeyboard implements Overlay {
 			btn.cx = btn.rect.centerX();
 			btn.cy = btn.rect.centerY();
 			btn.radius = Math.min(btn.rect.width(), btn.rect.height()) * 0.5f;
+			btn.normalShader = new LinearGradient(
+					0, top, 0, bottom, COLOR_PILL_TOP, COLOR_PILL_BOTTOM, Shader.TileMode.CLAMP);
+			btn.pressedShader = new LinearGradient(
+					0, top, 0, bottom, adjustColor(btn.pressedColor, 0.2f), adjustColor(btn.pressedColor, -0.22f),
+					Shader.TileMode.CLAMP);
 		}
 	}
 
@@ -373,6 +598,14 @@ public class ClassicsKeyboard implements Overlay {
 			btn.radius = actionButtonRadius;
 			btn.rect.set(cx - actionButtonRadius, cy - actionButtonRadius,
 					cx + actionButtonRadius, cy + actionButtonRadius);
+			btn.normalShader = new LinearGradient(
+					0, cy - actionButtonRadius, 0, cy + actionButtonRadius,
+					new int[]{adjustColor(btn.baseColor, 0.28f), btn.baseColor, adjustColor(btn.baseColor, -0.28f)},
+					new float[]{0f, 0.52f, 1f}, Shader.TileMode.CLAMP);
+			btn.pressedShader = new LinearGradient(
+					0, cy - actionButtonRadius, 0, cy + actionButtonRadius,
+					new int[]{adjustColor(btn.pressedColor, 0.16f), btn.pressedColor, adjustColor(btn.baseColor, -0.18f)},
+					new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP);
 		}
 	}
 
@@ -387,15 +620,52 @@ public class ClassicsKeyboard implements Overlay {
 		}
 
 		if (!landscape) {
-			c.drawRect(controlZone, bgPaint);
-			if (controlZoneTopLineY >= 0f) {
-				strokePaint.setStrokeWidth(Math.max(2f, screen.width() * 0.004f));
-				strokePaint.setColor(themeAccent);
-				c.drawLine(0, controlZoneTopLineY, screen.width(), controlZoneTopLineY, strokePaint);
+			// 1. Full-screen gradient backdrop (and optional PNG skin) outside the rounded screen cutout
+			if (bgBitmap != null) {
+				c.save();
+				c.clipPath(backdropCutoutPath);
+				c.drawBitmap(bgBitmap, bgMatrix, bgBitmapPaint);
+				c.restore();
+			} else {
+				c.drawPath(backdropCutoutPath, bgPaint);
 			}
+
+			// 2. Subtle console deck panel tint over the control region so controls pop cleanly
+			c.drawRect(controlZone, deckTintPaint);
+
+			// 3. Soft drop shadow + beveled colored screen bezel around the J2ME viewport
+			float outerCorner = frameCornerRadius + frameThickness * 0.85f;
+			fillPaint.setColor(0x68000000);
+			c.drawRoundRect(frameShadowRect, outerCorner, outerCorner, fillPaint);
+
+			c.drawPath(bezelPath, framePaint);
+
+			// Subtle outer specular rim
+			strokePaint.setStrokeWidth(Math.max(1.5f, frameThickness * 0.12f));
+			strokePaint.setColor(0x55FFFFFF);
+			c.drawRoundRect(frameOuterRect, outerCorner, outerCorner, strokePaint);
+
+			// Crisp inner accent rim around gameplay opening
+			strokePaint.setStrokeWidth(Math.max(2f, frameThickness * 0.18f));
+			strokePaint.setColor(withAlpha(themeAccent, 215));
+			c.drawRoundRect(frameInnerRect, frameCornerRadius, frameCornerRadius, strokePaint);
+
+			// 4. Tasteful glowing seam line separating framed screen from control deck
+			if (controlZoneTopLineY >= 0f) {
+				strokePaint.setStrokeWidth(Math.max(1.5f, screen.width() * 0.003f));
+				strokePaint.setColor(withAlpha(themeAccent, 140));
+				c.drawLine(0, controlZoneTopLineY, screen.width(), controlZoneTopLineY, strokePaint);
+				strokePaint.setColor(0x28FFFFFF);
+				c.drawLine(0, controlZoneTopLineY + strokePaint.getStrokeWidth(),
+						screen.width(), controlZoneTopLineY + strokePaint.getStrokeWidth(), strokePaint);
+			}
+		} else {
+			// Compact translucent pods behind D-Pad and ABXY clusters in landscape
+			drawLandscapePod(c, dpadCx, dpadCy, dpadRadius * 1.16f);
+			drawLandscapePod(c, abxyCenterX, abxyCenterY, abxyPodRadius);
 		}
 
-		int overlayAlpha = landscape ? 175 : 255;
+		int overlayAlpha = landscape ? 210 : 255;
 
 		drawDpad(c, overlayAlpha);
 		for (ActionButton btn : buttons.values()) {
@@ -405,83 +675,118 @@ public class ClassicsKeyboard implements Overlay {
 		}
 	}
 
+	private void drawLandscapePod(android.graphics.Canvas c, float cx, float cy, float r) {
+		fillPaint.setColor(COLOR_POD_BG);
+		c.drawCircle(cx, cy, r, fillPaint);
+		strokePaint.setStrokeWidth(Math.max(1.5f, r * 0.02f));
+		strokePaint.setColor(COLOR_POD_STROKE);
+		c.drawCircle(cx, cy, r, strokePaint);
+	}
+
 	private void drawDpad(android.graphics.Canvas c, int alpha) {
 		float r = dpadRadius;
 		float armHalf = r * 0.34f;
-		float corner = r * 0.12f;
+		float corner = r * 0.13f;
 
-		// Subtle recessed circular plate behind cross
-		fillPaint.setColor(withAlpha(COLOR_DPAD_BASE, landscape ? (int) (alpha * 0.65f) : alpha));
-		c.drawCircle(dpadCx, dpadCy, r * 1.04f, fillPaint);
+		// Outer housing drop shadow
+		fillPaint.setColor(withAlpha(0xFF000000, (int) (alpha * 0.42f)));
+		c.drawCircle(dpadCx, dpadCy + r * 0.05f, r * 1.08f, fillPaint);
 
-		strokePaint.setStrokeWidth(Math.max(2f, r * 0.025f));
-		strokePaint.setColor(withAlpha(COLOR_DPAD_CROSS_STROKE, alpha));
-		c.drawCircle(dpadCx, dpadCy, r * 1.04f, strokePaint);
+		// Recessed dark-slate housing plate
+		fillPaint.setColor(withAlpha(COLOR_DPAD_BASE, landscape ? (int) (alpha * 0.80f) : alpha));
+		c.drawCircle(dpadCx, dpadCy, r * 1.06f, fillPaint);
 
-		// Cross arms (horizontal + vertical rounded rects merged via path)
+		strokePaint.setStrokeWidth(Math.max(2f, r * 0.03f));
+		strokePaint.setColor(withAlpha(COLOR_DPAD_RING, alpha));
+		c.drawCircle(dpadCx, dpadCy, r * 1.06f, strokePaint);
+
+		// Inner subtle bezel groove
+		strokePaint.setStrokeWidth(Math.max(1f, r * 0.015f));
+		strokePaint.setColor(withAlpha(0x40FFFFFF, alpha));
+		c.drawCircle(dpadCx, dpadCy, r * 0.99f, strokePaint);
+
+		// Cross drop shadow
+		crossPath.reset();
+		dpadTempRect.set(dpadCx - armHalf, dpadCy - r * 0.93f + r * 0.04f,
+				dpadCx + armHalf, dpadCy + r * 0.93f + r * 0.04f);
+		crossPath.addRoundRect(dpadTempRect, corner, corner, Path.Direction.CW);
+		dpadTempRect.set(dpadCx - r * 0.93f, dpadCy - armHalf + r * 0.04f,
+				dpadCx + r * 0.93f, dpadCy + armHalf + r * 0.04f);
+		crossPath.addRoundRect(dpadTempRect, corner, corner, Path.Direction.CW);
+		fillPaint.setColor(withAlpha(0xFF000000, (int) (alpha * 0.45f)));
+		c.drawPath(crossPath, fillPaint);
+
+		// Cross arms with beveled dark-slate vertical gradient
 		crossPath.reset();
 		dpadTempRect.set(dpadCx - armHalf, dpadCy - r * 0.94f, dpadCx + armHalf, dpadCy + r * 0.94f);
 		crossPath.addRoundRect(dpadTempRect, corner, corner, Path.Direction.CW);
 		dpadTempRect.set(dpadCx - r * 0.94f, dpadCy - armHalf, dpadCx + r * 0.94f, dpadCy + armHalf);
 		crossPath.addRoundRect(dpadTempRect, corner, corner, Path.Direction.CW);
 
-		fillPaint.setColor(withAlpha(COLOR_DPAD_CROSS, alpha));
-		c.drawPath(crossPath, fillPaint);
+		dpadCrossPaint.setAlpha(alpha);
+		c.drawPath(crossPath, dpadCrossPaint);
+		strokePaint.setStrokeWidth(Math.max(1.8f, r * 0.025f));
 		strokePaint.setColor(withAlpha(COLOR_DPAD_CROSS_STROKE, alpha));
 		c.drawPath(crossPath, strokePaint);
 
-		// Recessed center dimple
+		// Textured recessed center pivot dish with concentric grip rings
+		float centerR = armHalf * 0.68f;
 		fillPaint.setColor(withAlpha(COLOR_DPAD_BASE, alpha));
-		c.drawCircle(dpadCx, dpadCy, armHalf * 0.65f, fillPaint);
+		c.drawCircle(dpadCx, dpadCy, centerR, fillPaint);
+		strokePaint.setStrokeWidth(Math.max(1f, r * 0.015f));
+		strokePaint.setColor(withAlpha(0x38FFFFFF, alpha));
+		c.drawCircle(dpadCx, dpadCy, centerR * 0.72f, strokePaint);
+		strokePaint.setColor(withAlpha(0x28FFFFFF, alpha));
+		c.drawCircle(dpadCx, dpadCy, centerR * 0.38f, strokePaint);
 
-		// Highlight active cardinal/diagonal direction(s)
+		// Active direction radial glow
 		boolean upActive = isUp(dpadDirection);
 		boolean downActive = isDown(dpadDirection);
 		boolean leftActive = isLeft(dpadDirection);
 		boolean rightActive = isRight(dpadDirection);
 
 		float activeOffset = r * 0.62f;
-		float glowR = armHalf * 0.85f;
-		glowPaint.setColor(withAlpha(themeAccent, landscape ? 170 : 190));
-
-		if (upActive) {
-			c.drawCircle(dpadCx, dpadCy - activeOffset, glowR, glowPaint);
-		}
-		if (downActive) {
-			c.drawCircle(dpadCx, dpadCy + activeOffset, glowR, glowPaint);
-		}
-		if (leftActive) {
-			c.drawCircle(dpadCx - activeOffset, dpadCy, glowR, glowPaint);
-		}
-		if (rightActive) {
-			c.drawCircle(dpadCx + activeOffset, dpadCy, glowR, glowPaint);
-		}
+		float glowR = armHalf * 0.98f;
+		if (upActive) drawRadialGlow(c, dpadCx, dpadCy - activeOffset, glowR, themeAccent, alpha);
+		if (downActive) drawRadialGlow(c, dpadCx, dpadCy + activeOffset, glowR, themeAccent, alpha);
+		if (leftActive) drawRadialGlow(c, dpadCx - activeOffset, dpadCy, glowR, themeAccent, alpha);
+		if (rightActive) drawRadialGlow(c, dpadCx + activeOffset, dpadCy, glowR, themeAccent, alpha);
 
 		// Diagonal corner dots when diagonals are enabled
 		if (profile.dpad.diagonals) {
 			float diagOffset = r * 0.64f;
-			float diagDotR = r * 0.08f;
+			float diagDotR = r * 0.075f;
 			drawDiagIndicator(c, dpadCx - diagOffset, dpadCy - diagOffset, diagDotR, dpadDirection == DIR_UP_LEFT, alpha);
 			drawDiagIndicator(c, dpadCx + diagOffset, dpadCy - diagOffset, diagDotR, dpadDirection == DIR_UP_RIGHT, alpha);
 			drawDiagIndicator(c, dpadCx - diagOffset, dpadCy + diagOffset, diagDotR, dpadDirection == DIR_DOWN_LEFT, alpha);
 			drawDiagIndicator(c, dpadCx + diagOffset, dpadCy + diagOffset, diagDotR, dpadDirection == DIR_DOWN_RIGHT, alpha);
 		}
 
-		// Directional chevrons
+		// Recessed directional chevrons
 		float chevDist = r * 0.64f;
-		float chevSize = r * 0.14f;
+		float chevSize = r * 0.145f;
 		drawChevron(c, dpadCx, dpadCy - chevDist, chevSize, -90f, upActive, alpha);
 		drawChevron(c, dpadCx, dpadCy + chevDist, chevSize, 90f, downActive, alpha);
 		drawChevron(c, dpadCx - chevDist, dpadCy, chevSize, 180f, leftActive, alpha);
 		drawChevron(c, dpadCx + chevDist, dpadCy, chevSize, 0f, rightActive, alpha);
 	}
 
+	private void drawRadialGlow(android.graphics.Canvas c, float cx, float cy, float r, int color, int alpha) {
+		glowPaint.setShader(new RadialGradient(
+				cx, cy, r,
+				withAlpha(color, (int) (alpha * 0.85f)),
+				withAlpha(color, 0),
+				Shader.TileMode.CLAMP
+		));
+		c.drawCircle(cx, cy, r, glowPaint);
+		glowPaint.setShader(null);
+	}
+
 	private void drawDiagIndicator(android.graphics.Canvas c, float x, float y, float r, boolean active, int alpha) {
 		if (active) {
-			fillPaint.setColor(withAlpha(themeAccent, alpha));
-			c.drawCircle(x, y, r * 2.2f, fillPaint);
+			drawRadialGlow(c, x, y, r * 3.0f, themeAccent, alpha);
 			fillPaint.setColor(withAlpha(COLOR_DPAD_CHEVRON_ACTIVE, alpha));
-			c.drawCircle(x, y, r * 1.15f, fillPaint);
+			c.drawCircle(x, y, r * 1.2f, fillPaint);
 		} else {
 			fillPaint.setColor(withAlpha(COLOR_DPAD_CHEVRON, (int) (alpha * 0.35f)));
 			c.drawCircle(x, y, r, fillPaint);
@@ -493,10 +798,18 @@ public class ClassicsKeyboard implements Overlay {
 		c.translate(cx, cy);
 		c.rotate(angleDeg);
 		chevronPath.reset();
-		chevronPath.moveTo(size * 0.7f, 0);
-		chevronPath.lineTo(-size * 0.55f, -size * 0.75f);
-		chevronPath.lineTo(-size * 0.55f, size * 0.75f);
+		chevronPath.moveTo(size * 0.72f, 0);
+		chevronPath.lineTo(-size * 0.56f, -size * 0.76f);
+		chevronPath.lineTo(-size * 0.56f, size * 0.76f);
 		chevronPath.close();
+
+		// Recessed inset shadow
+		c.save();
+		c.translate(0f, size * 0.14f);
+		fillPaint.setColor(withAlpha(COLOR_DPAD_CHEVRON_SHADOW, (int) (alpha * 0.85f)));
+		c.drawPath(chevronPath, fillPaint);
+		c.restore();
+
 		fillPaint.setColor(withAlpha(active ? COLOR_DPAD_CHEVRON_ACTIVE : COLOR_DPAD_CHEVRON, alpha));
 		c.drawPath(chevronPath, fillPaint);
 		c.restore();
@@ -504,47 +817,98 @@ public class ClassicsKeyboard implements Overlay {
 
 	private void drawButton(android.graphics.Canvas c, ActionButton btn, int alpha) {
 		if (btn.isRound) {
-			float r = btn.pressed ? btn.radius * 0.93f : btn.radius;
-			// Outer shadow ring
-			fillPaint.setColor(withAlpha(0xFF000000, (int) (alpha * 0.38f)));
-			c.drawCircle(btn.cx, btn.cy + r * 0.1f, r * 1.03f, fillPaint);
+			float cy = btn.pressed ? btn.cy + btn.radius * 0.05f : btn.cy;
+			float r = btn.pressed ? btn.radius * 0.94f : btn.radius;
 
-			// Main button body
-			int bodyColor = btn.pressed ? btn.pressedColor : btn.baseColor;
-			fillPaint.setColor(withAlpha(bodyColor, alpha));
-			c.drawCircle(btn.cx, btn.cy, r, fillPaint);
+			// Recessed socket ring
+			fillPaint.setColor(withAlpha(0xFF0E101C, (int) (alpha * 0.55f)));
+			c.drawCircle(btn.cx, btn.cy, btn.radius * 1.12f, fillPaint);
 
-			// Subtle top bevel highlight
-			fillPaint.setColor(withAlpha(0xFFFFFFFF, btn.pressed ? 55 : 42));
-			c.drawCircle(btn.cx, btn.cy - r * 0.2f, r * 0.65f, fillPaint);
+			// Pressed glow halo
+			if (btn.pressed) {
+				drawRadialGlow(c, btn.cx, cy, btn.radius * 1.48f, btn.baseColor, alpha);
+			}
 
-			// Crisp outline
+			// Drop shadow (tighter when pressed)
+			float shadowOff = btn.pressed ? r * 0.05f : r * 0.13f;
+			fillPaint.setColor(withAlpha(0xFF000000, (int) (alpha * 0.45f)));
+			c.drawCircle(btn.cx, cy + shadowOff, r * 1.02f, fillPaint);
+
+			// Beveled multi-stop gradient cap
+			Shader capShader = btn.pressed ? btn.pressedShader : btn.normalShader;
+			fillPaint.setShader(capShader);
+			fillPaint.setAlpha(alpha);
+			c.drawCircle(btn.cx, cy, r, fillPaint);
+			fillPaint.setShader(null);
+
+			// Crisp glossy upper sheen oval
+			tempOvalRect.set(btn.cx - r * 0.62f, cy - r * 0.82f, btn.cx + r * 0.62f, cy - r * 0.08f);
+			sheenPaint.setColor(withAlpha(0xFFFFFFFF, btn.pressed ? 50 : 72));
+			c.drawOval(tempOvalRect, sheenPaint);
+
+			// Rim stroke
 			strokePaint.setStrokeWidth(Math.max(2f, r * 0.07f));
-			strokePaint.setColor(withAlpha(btn.pressed ? 0xFFFFFFFF : 0x66FFFFFF, alpha));
-			c.drawCircle(btn.cx, btn.cy, r, strokePaint);
+			strokePaint.setColor(withAlpha(btn.pressed ? 0xFFFFFFFF : 0x7AFFFFFF, alpha));
+			c.drawCircle(btn.cx, cy, r, strokePaint);
 
-			// Label
+			// Bold centered label with subtle dark shadow for crisp contrast (e.g. yellow Y)
 			String label = btn.config.label != null ? btn.config.label : btn.id;
-			textPaint.setTextSize(r * (label.length() > 1 ? 0.68f : 0.92f));
+			textPaint.setTextSize(r * (label.length() > 1 ? 0.66f : 0.90f));
+			float textY = cy - (textPaint.descent() + textPaint.ascent()) * 0.5f;
+			textPaint.setColor(withAlpha(0x88000000, alpha));
+			c.drawText(label, btn.cx, textY + Math.max(2f, r * 0.06f), textPaint);
 			textPaint.setColor(withAlpha(0xFFFFFFFF, alpha));
-			float textY = btn.cy - (textPaint.descent() + textPaint.ascent()) * 0.5f;
 			c.drawText(label, btn.cx, textY, textPaint);
 		} else {
 			// Pill softkey (L / II / R)
 			float corner = btn.rect.height() * 0.5f;
-			int bodyColor = btn.pressed ? btn.pressedColor : btn.baseColor;
-			fillPaint.setColor(withAlpha(bodyColor, alpha));
-			c.drawRoundRect(btn.rect, corner, corner, fillPaint);
+			float pressShift = btn.pressed ? btn.rect.height() * 0.03f : 0f;
 
-			strokePaint.setStrokeWidth(Math.max(2f, btn.rect.height() * 0.055f));
+			// Drop shadow
+			tempOvalRect.set(btn.rect.left, btn.rect.top + btn.rect.height() * 0.09f,
+					btn.rect.right, btn.rect.bottom + btn.rect.height() * 0.09f);
+			fillPaint.setColor(withAlpha(0xFF000000, (int) (alpha * 0.40f)));
+			c.drawRoundRect(tempOvalRect, corner, corner, fillPaint);
+
+			// Pill body
+			tempOvalRect.set(btn.rect.left, btn.rect.top + pressShift, btn.rect.right, btn.rect.bottom + pressShift);
+			fillPaint.setShader(btn.pressed ? btn.pressedShader : btn.normalShader);
+			fillPaint.setAlpha(alpha);
+			c.drawRoundRect(tempOvalRect, corner, corner, fillPaint);
+			fillPaint.setShader(null);
+
+			// Glossy upper-half sheen
+			float inset = tempOvalRect.height() * 0.14f;
+			dpadTempRect.set(tempOvalRect.left + inset * 1.4f, tempOvalRect.top + inset * 0.55f,
+					tempOvalRect.right - inset * 1.4f, tempOvalRect.centerY());
+			sheenPaint.setColor(withAlpha(0xFFFFFFFF, btn.pressed ? 34 : 28));
+			c.drawRoundRect(dpadTempRect, corner, corner, sheenPaint);
+
+			strokePaint.setStrokeWidth(Math.max(2f, btn.rect.height() * 0.052f));
 			strokePaint.setColor(withAlpha(btn.pressed ? 0xFFFFFFFF : COLOR_PILL_STROKE, alpha));
-			c.drawRoundRect(btn.rect, corner, corner, strokePaint);
+			c.drawRoundRect(tempOvalRect, corner, corner, strokePaint);
 
 			String label = btn.config.label != null ? btn.config.label : btn.id;
-			textPaint.setTextSize(btn.rect.height() * 0.44f);
-			textPaint.setColor(withAlpha(0xFFFFFFFF, alpha));
-			float textY = btn.rect.centerY() - (textPaint.descent() + textPaint.ascent()) * 0.5f;
-			c.drawText(label, btn.rect.centerX(), textY, textPaint);
+			if (btn.isPauseButton && "II".equals(label)) {
+				// Crisp rounded pause bars
+				float barH = tempOvalRect.height() * 0.40f;
+				float barW = Math.max(4f, barH * 0.28f);
+				float gap = barW * 0.85f;
+				float cx = tempOvalRect.centerX();
+				float cy = tempOvalRect.centerY();
+				fillPaint.setColor(withAlpha(0xFFFFFFFF, alpha));
+				dpadTempRect.set(cx - gap * 0.5f - barW, cy - barH * 0.5f, cx - gap * 0.5f, cy + barH * 0.5f);
+				c.drawRoundRect(dpadTempRect, barW * 0.4f, barW * 0.4f, fillPaint);
+				dpadTempRect.set(cx + gap * 0.5f, cy - barH * 0.5f, cx + gap * 0.5f + barW, cy + barH * 0.5f);
+				c.drawRoundRect(dpadTempRect, barW * 0.4f, barW * 0.4f, fillPaint);
+			} else {
+				textPaint.setTextSize(tempOvalRect.height() * 0.44f);
+				float textY = tempOvalRect.centerY() - (textPaint.descent() + textPaint.ascent()) * 0.5f;
+				textPaint.setColor(withAlpha(0x88000000, alpha));
+				c.drawText(label, tempOvalRect.centerX(), textY + 2f, textPaint);
+				textPaint.setColor(withAlpha(0xFFFFFFFF, alpha));
+				c.drawText(label, tempOvalRect.centerX(), textY, textPaint);
+			}
 		}
 	}
 
@@ -966,6 +1330,27 @@ public class ClassicsKeyboard implements Overlay {
 		return Color.HSVToColor(hsv);
 	}
 
+	/**
+	 * Lightens ({@code delta > 0}) or darkens ({@code delta < 0}) an opaque RGB color.
+	 */
+	private static int adjustColor(int color, float delta) {
+		int a = Color.alpha(color);
+		int r = Color.red(color);
+		int g = Color.green(color);
+		int b = Color.blue(color);
+		if (delta >= 0f) {
+			r = Math.min(255, Math.round(r + (255 - r) * delta));
+			g = Math.min(255, Math.round(g + (255 - g) * delta));
+			b = Math.min(255, Math.round(b + (255 - b) * delta));
+		} else {
+			float factor = Math.max(0f, 1f + delta);
+			r = Math.round(r * factor);
+			g = Math.round(g * factor);
+			b = Math.round(b * factor);
+		}
+		return Color.argb(a, r, g, b);
+	}
+
 	private interface PointerTarget {
 	}
 
@@ -988,6 +1373,8 @@ public class ClassicsKeyboard implements Overlay {
 		final int baseColor;
 		final int pressedColor;
 		final RectF rect = new RectF();
+		Shader normalShader;
+		Shader pressedShader;
 
 		boolean isRound;
 		float cx;

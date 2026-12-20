@@ -175,12 +175,14 @@ public class ClassicsProfile {
 		public String bgBottom = "#141625";
 		public String frameColor = "#8E35A8";
 		public String accentColor = "#9C27B0";
+		public String bgImage = "";
 
 		void ensureDefaults() {
 			if (bgTop == null || bgTop.isEmpty()) bgTop = "#1E2235";
 			if (bgBottom == null || bgBottom.isEmpty()) bgBottom = "#141625";
 			if (frameColor == null || frameColor.isEmpty()) frameColor = "#8E35A8";
 			if (accentColor == null || accentColor.isEmpty()) accentColor = "#9C27B0";
+			if (bgImage == null) bgImage = "";
 		}
 	}
 

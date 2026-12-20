@@ -269,7 +269,7 @@ public class MicroLoader {
 						ContextHolder.setVk(new VirtualKeyboard(params));
 					} else {
 						ContextHolder.setVk(null);
-						ContextHolder.setClassicsKeyboard(new ClassicsKeyboard(params, profile));
+						ContextHolder.setClassicsKeyboard(new ClassicsKeyboard(params, profile, appDir));
 					}
 				} else {
 					ContextHolder.setClassicsKeyboard(null);
