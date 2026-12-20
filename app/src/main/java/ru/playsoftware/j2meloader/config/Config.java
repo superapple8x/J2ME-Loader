@@ -46,6 +46,7 @@ import ru.playsoftware.j2meloader.util.FileUtils;
 public class Config {
 	public static final String DEX_OPT_CACHE_DIR = "dex_opt";
 	public static final String FS_DIR = "/fs/";
+	public static final String MIDLET_CLASSICS_PROFILE_FILE = "/classics_profile.json";
 	public static final String MIDLET_CONFIG_FILE = "/config.json";
 	public static final String MIDLET_CONFIGS_DIR = "/configs/";
 	public static final String MIDLET_DATA_DIR = "/data/";

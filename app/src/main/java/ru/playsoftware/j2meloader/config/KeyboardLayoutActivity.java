@@ -133,6 +133,10 @@ public class KeyboardLayoutActivity extends BaseActivity {
 					if (position < 0 || position == vk.getLayout()) {
 						return;
 					}
+					if (position == VirtualKeyboard.TYPE_CLASSICS) {
+						Toast.makeText(this, R.string.pref_vk_type_classics_hint, Toast.LENGTH_SHORT).show();
+						return;
+					}
 					save();
 					vk.setLayout(position);
 					modified = false;

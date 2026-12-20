@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 1,
+  "match": {
+    "midletName": "",
+    "vendor": "",
+    "sha1": ""
+  },
+  "mode": "touch",
+  "dpad": {
+    "mode": "arrows",
+    "diagonals": true,
+    "diagonalKeyCodes": {
+      "ul": 49,
+      "ur": 51,
+      "dl": 55,
+      "dr": 57
+    }
+  },
+  "theme": {
+    "bgTop": "#1E2235",
+    "bgBottom": "#141625",
+    "frameColor": "#8E35A8",
+    "accentColor": "#9C27B0"
+  },
+  "buttons": {
+    "L": {
+      "visible": true,
+      "label": "L",
+      "keys": [-6]
+    },
+    "PAUSE": {
+      "visible": true,
+      "label": "II",
+      "keys": [],
+      "longPress": "menu"
+    },
+    "R": {
+      "visible": true,
+      "label": "R",
+      "keys": [-7]
+    },
+    "A": {
+      "visible": true,
+      "label": "A",
+      "keys": [-5]
+    },
+    "B": {
+      "visible": true,
+      "label": "B",
+      "keys": [53]
+    },
+    "X": {
+      "visible": true,
+      "label": "X",
+      "keys": [42]
+    },
+    "Y": {
+      "visible": true,
+      "label": "Y",
+      "keys": [35]
+    }
+  }
+}

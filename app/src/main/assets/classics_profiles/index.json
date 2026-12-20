@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "profiles": [
+    {
+      "file": "dragon_mania_k800i.json",
+      "sha1": [
+        "d8574c122559aff61a2e6a056a515193b196593f"
+      ],
+      "midletName": "Dragon Mania",
+      "vendor": "Gameloft SA"
+    },
+    {
+      "file": "sims3_supernatural_k770.json",
+      "sha1": [
+        "af3bdd1c516ea2e786173e3177368993a81a0688"
+      ],
+      "midletName": "The Sims 3 Supernatural",
+      "vendor": "Electronic Arts Inc."
+    },
+    {
+      "file": "touch_default.json",
+      "sha1": [
+        "54115c3149e0c6189c0774c552db3b3e50355808",
+        "f5ac98335a3403a2a1df802decb94f7182b10e71",
+        "8008727784336d8b5250ace1e07789737a05b375"
+      ],
+      "midletName": "",
+      "vendor": ""
+    }
+  ]
+}

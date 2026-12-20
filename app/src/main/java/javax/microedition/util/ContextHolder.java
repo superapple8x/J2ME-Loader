@@ -41,7 +41,9 @@ import java.nio.charset.Charset;
 import java.util.ArrayList;
 import java.util.Objects;
 
+import javax.microedition.lcdui.keyboard.ClassicsKeyboard;
 import javax.microedition.lcdui.keyboard.VirtualKeyboard;
+import javax.microedition.lcdui.overlay.Overlay;
 import javax.microedition.shell.AppClassLoader;
 import javax.microedition.shell.MicroActivity;
 
@@ -52,6 +54,7 @@ import ru.playsoftware.j2meloader.config.Config;
 public class ContextHolder {
 	private static Display display;
 	private static VirtualKeyboard vk;
+	private static ClassicsKeyboard classicsKeyboard;
 	private static WeakReference<MicroActivity> currentActivity;
 	private static VibrationController vibrationController;
 	private static final ArrayList<ActivityResultListener> resultListeners = new ArrayList<>();
@@ -67,6 +70,18 @@ public class ContextHolder {
 
 	public static void setVk(VirtualKeyboard vk) {
 		ContextHolder.vk = vk;
+	}
+
+	public static ClassicsKeyboard getClassicsKeyboard() {
+		return classicsKeyboard;
+	}
+
+	public static void setClassicsKeyboard(ClassicsKeyboard classicsKeyboard) {
+		ContextHolder.classicsKeyboard = classicsKeyboard;
+	}
+
+	public static Overlay getActiveOverlay() {
+		return classicsKeyboard != null ? classicsKeyboard : vk;
 	}
 
 	private static Display getDisplay() {

@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 1,
+  "match": {
+    "midletName": "Dragon Mania",
+    "vendor": "Gameloft SA",
+    "sha1": "d8574c122559aff61a2e6a056a515193b196593f"
+  },
+  "mode": "gamepad",
+  "dpad": {
+    "mode": "numpad",
+    "diagonals": true,
+    "diagonalKeyCodes": {
+      "ul": 49,
+      "ur": 51,
+      "dl": 55,
+      "dr": 57
+    }
+  },
+  "theme": {
+    "bgTop": "#4FA8E8",
+    "bgBottom": "#B664C9",
+    "frameColor": "#8E35A8",
+    "accentColor": "#9C27B0"
+  },
+  "buttons": {
+    "L": {
+      "visible": true,
+      "label": "L",
+      "keys": [-6]
+    },
+    "PAUSE": {
+      "visible": true,
+      "label": "II",
+      "keys": [],
+      "longPress": "menu"
+    },
+    "R": {
+      "visible": true,
+      "label": "R",
+      "keys": [-7]
+    },
+    "A": {
+      "visible": true,
+      "label": "A",
+      "keys": [53]
+    },
+    "B": {
+      "visible": true,
+      "label": "B",
+      "keys": [48]
+    },
+    "X": {
+      "visible": true,
+      "label": "X",
+      "keys": [42]
+    },
+    "Y": {
+      "visible": true,
+      "label": "Y",
+      "keys": [35]
+    }
+  }
+}

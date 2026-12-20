@@ -49,6 +49,10 @@ public class CanvasWrapper {
 		this.canvas = canvas;
 	}
 
+	public Canvas getCanvas() {
+		return canvas;
+	}
+
 	public void clear(int color) {
 		canvas.drawColor(color, PorterDuff.Mode.SRC);
 	}

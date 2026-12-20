@@ -169,6 +169,12 @@ public class ProfileModel {
 	@SerializedName("DisablePause")
 	public boolean disablePause;
 
+	@SerializedName("ClassicsEnabled")
+	public boolean classicsEnabled;
+
+	@SerializedName("ClassicsProfilePath")
+	public String classicsProfilePath;
+
 	@SuppressWarnings("unused") // Gson uses default constructor if present
 	public ProfileModel() {
 		isNew = false;

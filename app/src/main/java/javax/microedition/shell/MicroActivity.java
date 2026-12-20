@@ -84,6 +84,9 @@ import javax.microedition.lcdui.Displayable;
 import javax.microedition.lcdui.Form;
 import javax.microedition.lcdui.ViewHandler;
 import javax.microedition.lcdui.event.SimpleEvent;
+import javax.microedition.lcdui.keyboard.ClassicsKeyboard;
+import javax.microedition.lcdui.keyboard.ClassicsProfile;
+import javax.microedition.lcdui.keyboard.ClassicsProfileManager;
 import javax.microedition.lcdui.keyboard.VirtualKeyboard;
 import javax.microedition.location.LocationProviderImpl;
 import javax.microedition.util.ContextHolder;
@@ -93,6 +96,8 @@ import io.reactivex.disposables.Disposable;
 import ru.playsoftware.j2meloader.BuildConfig;
 import ru.playsoftware.j2meloader.R;
 import ru.playsoftware.j2meloader.config.Config;
+import ru.playsoftware.j2meloader.config.ProfileModel;
+import ru.playsoftware.j2meloader.config.ProfilesManager;
 import ru.playsoftware.j2meloader.databinding.ActivityMicroBinding;
 import ru.playsoftware.j2meloader.util.Constants;
 import ru.playsoftware.j2meloader.util.LogUtils;
@@ -192,8 +197,12 @@ public class MicroActivity extends AppCompatActivity {
 		}
 		microLoader.applyConfiguration();
 		VirtualKeyboard vk = ContextHolder.getVk();
+		ClassicsKeyboard classics = ContextHolder.getClassicsKeyboard();
 		int orientation = microLoader.getOrientation();
-		if (vk != null) {
+		if (classics != null) {
+			classics.setView(binding.overlayView);
+			binding.overlayView.addLayer(classics);
+		} else if (vk != null) {
 			vk.setView(binding.overlayView);
 			binding.overlayView.addLayer(vk);
 			if (vk.isPhone()) {
@@ -519,7 +528,7 @@ public class MicroActivity extends AppCompatActivity {
 		if (inputMethodManager == null) {
 			menu.findItem(R.id.action_ime_keyboard).setVisible(false);
 		}
-		if (ContextHolder.getVk() == null) {
+		if (ContextHolder.getActiveOverlay() == null) {
 			menu.findItem(R.id.action_submenu_vk).setVisible(false);
 		}
 		return true;
@@ -530,10 +539,23 @@ public class MicroActivity extends AppCompatActivity {
 		if (current instanceof Canvas) {
 			menu.setGroupVisible(R.id.action_group_canvas, true);
 			VirtualKeyboard vk = ContextHolder.getVk();
-			if (vk != null) {
-				boolean visible = vk.getLayoutEditMode() != VirtualKeyboard.LAYOUT_EOF;
-				menu.findItem(R.id.action_layout_edit_finish).setVisible(visible);
+			ClassicsKeyboard classics = ContextHolder.getClassicsKeyboard();
+			boolean isStockVk = vk != null;
+			boolean isClassics = classics != null;
+			menu.findItem(R.id.action_layout_edit_mode).setVisible(isStockVk);
+			menu.findItem(R.id.action_layout_scale_mode).setVisible(isStockVk);
+			menu.findItem(R.id.action_hide_buttons).setVisible(isStockVk);
+			menu.findItem(R.id.action_layout_edit_finish).setVisible(
+					isStockVk && vk.getLayoutEditMode() != VirtualKeyboard.LAYOUT_EOF);
+			MenuItem touchToggle = menu.findItem(R.id.action_classics_toggle_touch);
+			touchToggle.setVisible(isClassics);
+			if (isClassics) {
+				touchToggle.setTitle(classics.isTouchMode()
+						? R.string.classics_switch_to_gamepad
+						: R.string.classics_switch_to_touch);
 			}
+			menu.findItem(R.id.action_classics_to_classic_vk).setVisible(isClassics);
+			menu.findItem(R.id.action_submenu_vk).setVisible(ContextHolder.getActiveOverlay() != null);
 		} else {
 			menu.setGroupVisible(R.id.action_group_canvas, false);
 		}
@@ -564,15 +586,43 @@ public class MicroActivity extends AppCompatActivity {
 			takeScreenshot();
 		} else if (id == R.id.action_limit_fps) {
 			showLimitFpsDialog();
-		} else if (ContextHolder.getVk() != null) {
-			// Handled only when virtual keyboard is enabled
+		} else if (id == R.id.action_classics_toggle_touch) {
+			toggleClassicsTouchMode();
+		} else if (id == R.id.action_classics_to_classic_vk) {
+			switchKeyboardLayout(VirtualKeyboard.TYPE_PHONE);
+		} else if (ContextHolder.getActiveOverlay() != null) {
+			// Handled only when a virtual keyboard or Classics gamepad is enabled
 			handleVkOptions(id);
 		}
 		return true;
 	}
 
+	private void toggleClassicsTouchMode() {
+		ClassicsKeyboard classics = ContextHolder.getClassicsKeyboard();
+		if (classics == null) {
+			return;
+		}
+		ClassicsProfile profile = ClassicsProfileManager.copy(classics.getProfile());
+		boolean toTouch = !profile.isTouchMode();
+		profile.mode = toTouch ? ClassicsProfile.MODE_TOUCH : ClassicsProfile.MODE_GAMEPAD;
+		ClassicsProfileManager.saveProfile(microLoader.getParams(), profile);
+		classics.setProfile(profile);
+		invalidateOptionsMenu();
+		binding.overlayView.postInvalidate();
+		Toast.makeText(this,
+				toTouch ? R.string.classics_mode_touch_toast : R.string.classics_mode_gamepad_toast,
+				Toast.LENGTH_SHORT).show();
+	}
+
 	private void handleVkOptions(int id) {
+		if (id == R.id.action_layout_switch) {
+			showSetLayoutDialog();
+			return;
+		}
 		VirtualKeyboard vk = ContextHolder.getVk();
+		if (vk == null) {
+			return;
+		}
 		if (id == R.id.action_layout_edit_mode) {
 			vk.setLayoutEditMode(VirtualKeyboard.LAYOUT_KEYS);
 			Toast.makeText(this, R.string.layout_edit_mode, Toast.LENGTH_SHORT).show();
@@ -583,8 +633,6 @@ public class MicroActivity extends AppCompatActivity {
 			vk.setLayoutEditMode(VirtualKeyboard.LAYOUT_EOF);
 			Toast.makeText(this, R.string.layout_edit_finished, Toast.LENGTH_SHORT).show();
 			showSaveVkAlert(false);
-		} else if (id == R.id.action_layout_switch) {
-			showSetLayoutDialog();
 		} else if (id == R.id.action_hide_buttons) {
 			showHideButtonDialog();
 		}
@@ -671,18 +719,84 @@ public class MicroActivity extends AppCompatActivity {
 
 	private void showSetLayoutDialog() {
 		final VirtualKeyboard vk = ContextHolder.getVk();
+		final ClassicsKeyboard classics = ContextHolder.getClassicsKeyboard();
+		int currentLayout = classics != null
+				? VirtualKeyboard.TYPE_CLASSICS
+				: (vk != null ? vk.getLayout() : 0);
 		AlertDialog.Builder builder = new AlertDialog.Builder(this)
 				.setTitle(R.string.layout_switch)
-				.setSingleChoiceItems(R.array.PREF_VK_TYPE_ENTRIES, vk.getLayout(), null)
+				.setSingleChoiceItems(R.array.PREF_VK_TYPE_ENTRIES, currentLayout, null)
 				.setPositiveButton(android.R.string.ok, (d, w) -> {
-					vk.setLayout(((AlertDialog) d).getListView().getCheckedItemPosition());
-					if (vk.isPhone()) {
-						setOrientation(ORIENTATION_PORTRAIT);
-					} else {
-						setOrientation(microLoader.getOrientation());
-					}
+					int selected = ((AlertDialog) d).getListView().getCheckedItemPosition();
+					switchKeyboardLayout(selected);
 				});
 		builder.show();
+	}
+
+	private void switchKeyboardLayout(int selected) {
+		if (selected < 0) {
+			return;
+		}
+		ProfileModel params = microLoader.getParams();
+		VirtualKeyboard vk = ContextHolder.getVk();
+		ClassicsKeyboard classics = ContextHolder.getClassicsKeyboard();
+
+		if (selected == VirtualKeyboard.TYPE_CLASSICS) {
+			if (classics != null) {
+				return;
+			}
+			if (vk != null) {
+				binding.overlayView.removeLayer(vk);
+				vk.release();
+				ContextHolder.setVk(null);
+			}
+			params.classicsEnabled = true;
+			params.vkType = VirtualKeyboard.TYPE_CLASSICS;
+			ProfilesManager.saveConfig(params);
+
+			ClassicsProfile profile = ClassicsProfileManager.loadProfile(params, microLoader.getAppDir());
+			if (profile.isClassicVkMode()) {
+				profile.mode = ClassicsProfile.MODE_GAMEPAD;
+				ClassicsProfileManager.saveProfile(params, profile);
+			}
+			ClassicsKeyboard next = new ClassicsKeyboard(params, profile);
+			next.setView(binding.overlayView);
+			binding.overlayView.addLayer(next);
+			ContextHolder.setClassicsKeyboard(next);
+			setOrientation(microLoader.getOrientation());
+		} else {
+			if (classics != null) {
+				binding.overlayView.removeLayer(classics);
+				classics.release();
+				ContextHolder.setClassicsKeyboard(null);
+				params.classicsEnabled = false;
+				params.vkType = selected;
+				ProfilesManager.saveConfig(params);
+
+				VirtualKeyboard next = new VirtualKeyboard(params);
+				next.setView(binding.overlayView);
+				binding.overlayView.addLayer(next);
+				ContextHolder.setVk(next);
+				next.setLayout(selected);
+				vk = next;
+			} else if (vk != null) {
+				params.classicsEnabled = false;
+				params.vkType = selected;
+				ProfilesManager.saveConfig(params);
+				vk.setLayout(selected);
+			}
+			if (vk != null && vk.isPhone()) {
+				setOrientation(ORIENTATION_PORTRAIT);
+			} else {
+				setOrientation(microLoader.getOrientation());
+			}
+		}
+
+		if (current instanceof Canvas) {
+			((Canvas) current).rebindOverlay();
+		}
+		invalidateOptionsMenu();
+		binding.overlayView.postInvalidate();
 	}
 
 	private void showLimitFpsDialog() {
@@ -794,6 +908,11 @@ public class MicroActivity extends AppCompatActivity {
 
 	@Override
 	protected void onDestroy() {
+		ClassicsKeyboard classics = ContextHolder.getClassicsKeyboard();
+		if (classics != null) {
+			classics.release();
+			ContextHolder.setClassicsKeyboard(null);
+		}
 		// Stop the MIDlet thread explicitly (fixes stuck audio)
 		MidletThread.destroyApp();
 		binding = null;

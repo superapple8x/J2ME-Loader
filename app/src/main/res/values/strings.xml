@@ -147,6 +147,13 @@
     <string name="pref_vk_type_numbers_arrows">Numbers &amp; arrows</string>
     <string name="pref_vk_type_phone">Phone</string>
     <string name="pref_vk_type_phone_arrows">Phone (arrows)</string>
+    <string name="pref_vk_type_classics">Classics Gamepad</string>
+    <string name="pref_vk_type_classics_hint">Select Classics Gamepad from the in-game menu to activate it.</string>
+    <string name="classics_switch_to_touch">Switch to Touch</string>
+    <string name="classics_switch_to_gamepad">Switch to Classics Gamepad</string>
+    <string name="classics_switch_to_classic_vk">Switch to Classic Keypad</string>
+    <string name="classics_mode_touch_toast">Touch mode enabled — press Back for menu</string>
+    <string name="classics_mode_gamepad_toast">Classics Gamepad enabled</string>
     <string name="PREF_LAYOUT">Layout</string>
     <string name="PREF_SHADER_FILTER">Shader:</string>
     <string name="browse">Browse</string>

@@ -66,6 +66,7 @@ import javax.microedition.lcdui.graphics.CanvasWrapper;
 import javax.microedition.lcdui.graphics.GlesView;
 import javax.microedition.lcdui.graphics.ShaderProgram;
 import javax.microedition.lcdui.keyboard.KeyMapper;
+import javax.microedition.lcdui.keyboard.ClassicsKeyboard;
 import javax.microedition.lcdui.keyboard.VirtualKeyboard;
 import javax.microedition.lcdui.overlay.FpsCounter;
 import javax.microedition.lcdui.overlay.Layer;
@@ -400,10 +401,15 @@ public abstract class Canvas extends Displayable {
 		 */
 		int scaledDisplayHeight;
 		VirtualKeyboard vk = ContextHolder.getVk();
+		ClassicsKeyboard classics = ContextHolder.getClassicsKeyboard();
 		boolean isPhoneSkin = vk != null && vk.isPhone();
+		boolean isClassicsDeck = classics != null && classics.shouldReserveBottom(displayWidth, displayHeight);
 
-		// if phone keyboard layout is active, then scale down the virtual screen
-		if (isPhoneSkin) {
+		// if phone keyboard layout or Classics portrait deck is active, scale down the virtual screen
+		if (isClassicsDeck) {
+			float deckHeight = classics.getControlZoneHeight(displayWidth, displayHeight);
+			scaledDisplayHeight = (int) (displayHeight - deckHeight - 1);
+		} else if (isPhoneSkin) {
 			float vkHeight = vk.getPhoneKeyboardHeight(displayWidth, displayHeight);
 			scaledDisplayHeight = (int) (displayHeight - vkHeight - 1);
 		} else {
@@ -479,7 +485,8 @@ public abstract class Canvas extends Displayable {
 		onWidth = onWidth * scaleRatio / 100;
 		onHeight = onHeight * scaleRatio / 100;
 
-		switch (Canvas.screenGravity) {
+		int effectiveGravity = isClassicsDeck ? 1 : Canvas.screenGravity;
+		switch (effectiveGravity) {
 			case 0: // left
 				onX = 0;
 				onY = (scaledDisplayHeight - onHeight) / 2;
@@ -1269,7 +1276,7 @@ public abstract class Canvas extends Displayable {
 			}
 			overlayView.addLayer(softBar, 0);
 			overlayView.setVisibility(true);
-			overlay = ContextHolder.getVk();
+			overlay = ContextHolder.getActiveOverlay();
 			if (overlay != null) {
 				overlay.setTarget(Canvas.this);
 			}
@@ -1299,6 +1306,18 @@ public abstract class Canvas extends Displayable {
 			}
 		}
 
+	}
+
+	public void rebindOverlay() {
+		if (overlay != null) {
+			overlay.setTarget(null);
+			overlay.cancel();
+		}
+		overlay = ContextHolder.getActiveOverlay();
+		if (overlay != null) {
+			overlay.setTarget(this);
+		}
+		updateSize();
 	}
 
 	private void requestFlushToScreen() {
@@ -1445,8 +1464,13 @@ public abstract class Canvas extends Displayable {
 			float right;
 			float bottom;
 			VirtualKeyboard vk = ContextHolder.getVk();
-			if (vk != null && vk.isPhone()) {
-				float vkTop = displayHeight - vk.getPhoneKeyboardHeight(displayWidth, displayHeight) - 1;
+			ClassicsKeyboard classics = ContextHolder.getClassicsKeyboard();
+			if ((classics != null && classics.shouldReserveBottom(displayWidth, displayHeight))
+					|| (vk != null && vk.isPhone())) {
+				float reservedHeight = classics != null
+						? classics.getControlZoneHeight(displayWidth, displayHeight)
+						: vk.getPhoneKeyboardHeight(displayWidth, displayHeight);
+				float vkTop = displayHeight - reservedHeight - 1;
 				if (onWidth < displayWidth / 2.0f || onWidth > displayWidth) {
 					textScale = 1.0f;
 					left = 0;

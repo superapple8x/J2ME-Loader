@@ -26,6 +26,16 @@
             android:title="@string/PREF_LIMIT_FPS" />
 
         <item
+            android:id="@+id/action_classics_toggle_touch"
+            android:title="@string/classics_switch_to_touch"
+            android:visible="false" />
+
+        <item
+            android:id="@+id/action_classics_to_classic_vk"
+            android:title="@string/classics_switch_to_classic_vk"
+            android:visible="false" />
+
+        <item
             android:id="@+id/action_submenu_vk"
             android:title="@string/PREF_VIRTUAL_KEYBOARD_OPTIONS">
             <menu>

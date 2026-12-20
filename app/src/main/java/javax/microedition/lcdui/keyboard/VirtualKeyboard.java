@@ -74,12 +74,13 @@ public class VirtualKeyboard implements Overlay, Runnable {
 	public static final int ROUND_RECT_SHAPE = 2;
 
 	public static final int TYPE_CUSTOM = 0;
-	private static final int TYPE_PHONE = 1;
+	public static final int TYPE_PHONE = 1;
 	private static final int TYPE_PHONE_ARROWS = 2;
 	private static final int TYPE_NUM_ARR = 3;
 	private static final int TYPE_ARR_NUM = 4;
 	private static final int TYPE_NUMBERS = 5;
 	private static final int TYPE_ARROWS = 6;
+	public static final int TYPE_CLASSICS = 7;
 
 	private static final float PHONE_KEY_ROWS = 5;
 	private static final float PHONE_KEY_SCALE_X = 2.0f;

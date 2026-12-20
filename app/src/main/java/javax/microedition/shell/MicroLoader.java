@@ -57,6 +57,9 @@ import javax.microedition.lcdui.Display;
 import javax.microedition.lcdui.Displayable;
 import javax.microedition.lcdui.Font;
 import javax.microedition.lcdui.event.EventQueue;
+import javax.microedition.lcdui.keyboard.ClassicsKeyboard;
+import javax.microedition.lcdui.keyboard.ClassicsProfile;
+import javax.microedition.lcdui.keyboard.ClassicsProfileManager;
 import javax.microedition.lcdui.keyboard.KeyMapper;
 import javax.microedition.lcdui.keyboard.VirtualKeyboard;
 import javax.microedition.m3g.Graphics3D;
@@ -247,13 +250,34 @@ public class MicroLoader {
 		else Canvas.setLimitFps(fps);
 	}
 
+	ProfileModel getParams() {
+		return params;
+	}
+
+	File getAppDir() {
+		return appDir;
+	}
+
 	void applyConfiguration() {
 		try {
 			// Apply configuration to the launching MIDlet
 			if (params.showKeyboard) {
-				ContextHolder.setVk(new VirtualKeyboard(params));
+				if (params.classicsEnabled || params.vkType == VirtualKeyboard.TYPE_CLASSICS) {
+					ClassicsProfile profile = ClassicsProfileManager.loadProfile(params, appDir);
+					if (profile.isClassicVkMode()) {
+						ContextHolder.setClassicsKeyboard(null);
+						ContextHolder.setVk(new VirtualKeyboard(params));
+					} else {
+						ContextHolder.setVk(null);
+						ContextHolder.setClassicsKeyboard(new ClassicsKeyboard(params, profile));
+					}
+				} else {
+					ContextHolder.setClassicsKeyboard(null);
+					ContextHolder.setVk(new VirtualKeyboard(params));
+				}
 			} else {
 				ContextHolder.setVk(null);
+				ContextHolder.setClassicsKeyboard(null);
 			}
 			setProperties();
 

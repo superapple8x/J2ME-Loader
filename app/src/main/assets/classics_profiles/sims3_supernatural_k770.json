@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 1,
+  "match": {
+    "midletName": "The Sims 3 Supernatural",
+    "vendor": "Electronic Arts Inc.",
+    "sha1": "af3bdd1c516ea2e786173e3177368993a81a0688"
+  },
+  "mode": "gamepad",
+  "dpad": {
+    "mode": "arrows",
+    "diagonals": true,
+    "diagonalKeyCodes": {
+      "ul": 49,
+      "ur": 51,
+      "dl": 55,
+      "dr": 57
+    }
+  },
+  "theme": {
+    "bgTop": "#1E2235",
+    "bgBottom": "#141625",
+    "frameColor": "#5E35B1",
+    "accentColor": "#7C4DFF"
+  },
+  "buttons": {
+    "L": {
+      "visible": true,
+      "label": "L",
+      "keys": [-6]
+    },
+    "PAUSE": {
+      "visible": true,
+      "label": "II",
+      "keys": [],
+      "longPress": "menu"
+    },
+    "R": {
+      "visible": true,
+      "label": "R",
+      "keys": [-7]
+    },
+    "A": {
+      "visible": true,
+      "label": "A",
+      "keys": [-5, 53]
+    },
+    "B": {
+      "visible": true,
+      "label": "B",
+      "keys": [48]
+    },
+    "X": {
+      "visible": true,
+      "label": "X",
+      "keys": [42]
+    },
+    "Y": {
+      "visible": true,
+      "label": "Y",
+      "keys": [35]
+    }
+  }
+}
